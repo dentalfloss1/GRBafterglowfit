@@ -152,6 +152,16 @@ Outputs are `physical_samples.npz`, `physical_summary.json`, and
 logarithmic energy, density, and energy fractions; jet fits also show the
 opening angle in degrees and beaming-corrected kinetic energy.
 
+If this corner plot emits `Too few points to create valid contours`,
+`grbfit-physical` automatically attempts one physical-coordinate MCMC when
+all four forward-shock observables were sampled. It preserves the original
+observable prior and reloads the original data; relative paths default to the
+archive's directory, or can be located with `--data-dir`. New results go in
+`physical_refit/` within the output directory, leaving the transformed samples
+intact. Use `--no-refit` for conversion only. Jet geometry is sampled only when
+`t_j` was sampled. Fewer than 500 valid draws use a plot without contours and
+do not trigger the fallback by count alone.
+
 The prescription assumes adiabatic synchrotron emission, all electrons
 accelerated (`xi_e=1`), and no inverse-Compton cooling correction (`Y=0`).
 It supports `k=0` or `k=2`, all three fitted spectral orderings, and `p>2`.

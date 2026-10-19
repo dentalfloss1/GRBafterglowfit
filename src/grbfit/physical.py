@@ -1,11 +1,13 @@
 """Transform observable draws using van der Horst (2007), Tables 2.6--2.8.
 
 The prescription, constants, normalization mapping, and domain are documented
-in docs/physical_parameters.md. This module does not refit or reweight draws.
+in docs/physical_parameters.md. The CLI can optionally refit in physical
+coordinates after a contour warning; conversion itself never reweights draws.
 """
 
 import argparse
 import json
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +30,17 @@ WIND_A = 5e11  # rho = A r^-2, A = WIND_A * A_star, in g cm^-1
 PRESCRIPTION = "van_der_horst_2007_cgs_v1"
 OBSERVABLES = ("f0", "nua_0", "num_0", "nuc_0")
 REGIMES = ("slow", "fast", "self_absorbed_slow")
+CONTOUR_WARNING = "Too few points to create valid contours"
+
+
+class _ContourWarningHandler(logging.Handler):
+    def __init__(self):
+        super().__init__(level=logging.WARNING)
+        self.seen = False
+
+    def emit(self, record):
+        if record.levelno == logging.WARNING and record.getMessage() == CONTOUR_WARNING:
+            self.seen = True
 
 
 def _positive(name, value):
@@ -255,7 +268,23 @@ def derive_physical_posterior(samples, keys, metadata, *, z=None, distance_cm=No
 
 
 def plot_physical_corner(samples, names, status, path):
-    """Plot physically valid joint draws, with logarithmic positive parameters."""
+    """Save a corner plot and return whether its contour calculation warned."""
+    handler = _ContourWarningHandler()
+    logger = logging.getLogger()
+    # logging.warning normally installs the default stderr handler on first use.
+    # Preserve that behavior before attaching our additional capture handler.
+    if not logger.handlers:
+        logging.basicConfig()
+    logger.addHandler(handler)
+    try:
+        _plot_physical_corner(samples, names, status, path)
+    finally:
+        logger.removeHandler(handler)
+        handler.close()
+    return handler.seen
+
+
+def _plot_physical_corner(samples, names, status, path):
     valid = samples[status == "valid"]
     columns = ["E_k_iso", names[1], "epsilon_e", "epsilon_B"]
     if "theta_j_deg" in names:
@@ -294,8 +323,47 @@ def plot_physical_corner(samples, names, status, path):
             plot_datapoints=len(valid) < 500,
             max_n_ticks=3,
         )
-    fig.savefig(path, dpi=150, bbox_inches="tight")
-    plt.close(fig)
+    try:
+        fig.savefig(path, dpi=150, bbox_inches="tight")
+    finally:
+        plt.close(fig)
+
+
+def _save_conversion(output, derived, names, status, report):
+    encoded = json.dumps(report, indent=2, allow_nan=False)
+    np.savez_compressed(output / "physical_samples.npz", samples=derived, param_keys=np.asarray(names),
+                        source_sample_index=np.arange(len(derived)), status=status,
+                        metadata_json=np.asarray(encoded))
+    (output / "physical_summary.json").write_text(encoded + "\n")
+
+
+def _maybe_refit(warned, args, samples, keys, metadata, derived, names, status, report, output):
+    from grbfit.physical_refit import refit_eligibility, run_physical_refit
+
+    reason = refit_eligibility(keys)
+    result = {"triggered": bool(warned), "eligible": reason is None, "outcome": "not_triggered"}
+    if not warned:
+        return result
+    if args.no_refit or reason:
+        result.update(outcome="skipped", reason="Disabled by --no-refit" if args.no_refit else reason)
+    else:
+        result.update(outcome="running", output_dir=str((output / "physical_refit").resolve()))
+        report["refit"] = result
+        _save_conversion(output, derived, names, status, report)
+        try:
+            refit_report = run_physical_refit(
+                samples, keys, metadata, derived, status, report, args.posterior,
+                output / "physical_refit", data_dir=args.data_dir,
+            )
+            result.update(outcome="completed", converged=refit_report["converged"],
+                          contour_warning=refit_report["contour_warning"], warnings=refit_report["warnings"])
+            for warning in refit_report["warnings"]:
+                print(f"Warning: {warning}")
+            print(f"Saved physical refit samples, summary, and corner plot in {result['output_dir']}")
+        except (ValueError, OSError, KeyError, np.linalg.LinAlgError) as exc:
+            result.update(outcome="failed", reason=str(exc))
+    print(f"Physical refit: {result['outcome']}" + (f" — {result['reason']}" if "reason" in result else ""))
+    return result
 
 
 def main(argv=None):
@@ -307,6 +375,8 @@ def main(argv=None):
     parser.add_argument("--h0", type=float, default=70.0)
     parser.add_argument("--omega-m", type=float, default=0.3)
     parser.add_argument("--allow-fixed-observables", action="store_true")
+    parser.add_argument("--no-refit", action="store_true", help="Disable the contour-warning physical MCMC fallback")
+    parser.add_argument("--data-dir", help="Base directory for archived relative data paths during a fallback refit")
     args = parser.parse_args(argv)
     try:
         samples, keys, metadata = load_posterior_samples(args.posterior)
@@ -319,12 +389,10 @@ def main(argv=None):
     output = Path(args.output_dir)
     output.mkdir(parents=True, exist_ok=True)
     report["input_file"] = str(Path(args.posterior).resolve())
-    encoded = json.dumps(report, indent=2, allow_nan=False)
-    np.savez_compressed(output / "physical_samples.npz", samples=derived, param_keys=np.asarray(names),
-                        source_sample_index=np.arange(len(samples)), status=status,
-                        metadata_json=np.asarray(encoded))
-    (output / "physical_summary.json").write_text(encoded + "\n")
-    plot_physical_corner(derived, names, status, output / "physical_corner.png")
+    _save_conversion(output, derived, names, status, report)
+    warned = plot_physical_corner(derived, names, status, output / "physical_corner.png")
+    report["refit"] = _maybe_refit(warned, args, samples, keys, metadata, derived, names, status, report, output)
+    _save_conversion(output, derived, names, status, report)
     print(f"Physical conversion: {report['valid_draws']}/{report['total_draws']} valid draws")
     for name, entry in report["summary"].items():
         print(f"{name}: {entry['median']:.6g} [{entry['q16']:.6g}, {entry['q84']:.6g}] {entry['unit']}")

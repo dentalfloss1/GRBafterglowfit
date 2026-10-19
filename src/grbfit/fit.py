@@ -367,14 +367,6 @@ def run_mcmc(cfg, xdata, ydata, yerr, nwalkers=None, nsteps=None, *, upper_limit
     if nwalkers < 2 * ndim:
         nwalkers = 2 * ndim
 
-    mode = fit_cfg.get("mcmc_mode", "adaptive")
-    burn_in = int(fit_cfg.get("burn_in", 1000))
-    fixed_steps = int(fit_cfg.get("nsteps", nsteps or 2000))
-    max_steps = int(fit_cfg.get("max_steps", 50000))
-    check_interval = int(fit_cfg.get("check_interval", 1000))
-    autocorr_ratio = float(fit_cfg.get("autocorr_ratio", 50))
-    autocorr_tol = float(fit_cfg.get("autocorr_tol", 0.02))
-
     pos = []
     for _ in range(nwalkers):
         trial = []
@@ -390,6 +382,20 @@ def run_mcmc(cfg, xdata, ydata, yerr, nwalkers=None, nsteps=None, *, upper_limit
         log_probability,
         args=(model, keys, xdata, ydata, yerr, bounds, upper_limits),
     )
+    sample_ensemble(sampler, pos, fit_cfg, nsteps=nsteps)
+    return keys, sampler
+
+
+def sample_ensemble(sampler, pos, fit_cfg, *, nsteps=None, retain_all=False):
+    """Run burn-in and production with the shared fixed/adaptive controls."""
+    nwalkers, ndim = pos.shape
+    mode = fit_cfg.get("mcmc_mode", "adaptive")
+    burn_in = int(fit_cfg.get("burn_in", 1000))
+    fixed_steps = int(fit_cfg.get("nsteps", nsteps or 2000))
+    max_steps = int(fit_cfg.get("max_steps", 50000))
+    check_interval = int(fit_cfg.get("check_interval", 1000))
+    autocorr_ratio = float(fit_cfg.get("autocorr_ratio", 50))
+    autocorr_tol = float(fit_cfg.get("autocorr_tol", 0.02))
 
     print(f"Burn-in: {burn_in} steps, {nwalkers} walkers, {ndim} parameters")
     state = sampler.run_mcmc(pos, burn_in, progress=True)
@@ -442,7 +448,8 @@ def run_mcmc(cfg, xdata, ydata, yerr, nwalkers=None, nsteps=None, *, upper_limit
     try:
         tau = sampler.get_autocorr_time(quiet=True)
         diagnostics["tau_max"] = float(np.max(tau))
-        diagnostics["thin"] = max(1, int(0.5 * diagnostics["tau_max"]))
+        if not retain_all:
+            diagnostics["thin"] = max(1, int(0.5 * diagnostics["tau_max"]))
     except Exception:
         pass
     sampler.grbfit_diagnostics = diagnostics
@@ -456,4 +463,4 @@ def run_mcmc(cfg, xdata, ydata, yerr, nwalkers=None, nsteps=None, *, upper_limit
         f"converged={diagnostics['converged']}"
     )
 
-    return keys, sampler
+    return sampler

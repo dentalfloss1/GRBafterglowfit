@@ -11,8 +11,10 @@ python -m grbfit.physical posterior_samples.npz --output-dir physical
 The input is the stage-one joint posterior archive, not `model_fit.json`.
 Each row is transformed separately, preserving its fitted `p`, break
 frequencies, normalization, and jet-time correlations. This is a deterministic
-transformation of the observable posterior under the assumptions below; it
-does not impose new physical priors or run another MCMC. The original fit is
+transformation of the observable posterior under the assumptions below. These
+transformed draws are never reweighted or replaced. If their corner plot emits
+`Too few points to create valid contours`, the command can additionally run
+one MCMC in physical coordinates, described below. The original fit is
 not modified. Reverse-shock and extinction nuisance parameters remain
 marginalized through the joint input samples; only the forward-shock
 observables enter the conversion.
@@ -178,3 +180,94 @@ them. No draws are silently replaced, independently resampled, or reweighted.
 If no valid rows remain, the diagnostic files are still written, the summary
 is empty, and the command exits with status 1. Missing required inputs produce
 an error before outputs are written.
+
+## Automatic fallback after a contour warning
+
+By default, `grbfit-physical` attempts **one** direct physical fit when its
+transformed corner plot logs exactly `Too few points to create valid contours`.
+Other warnings do not trigger it. Fewer than 500 valid draws continue to use
+the existing plot without contours and do not trigger a refit by themselves.
+The warning concerns histogram contour levels; it does not establish that an
+MCMC chain is unconverged or that the data constrain the model poorly.
+
+All four of `f0`, `nua_0`, `num_0`, and `nuc_0` must have been sampled in the
+original fit. `--allow-fixed-observables` permits conditional conversion only;
+it does not make a fixed-observable fit eligible for the fallback. No posterior
+width or constraint-quality threshold is imposed.
+
+```sh
+# Conversion only, even if the corner plot warns:
+grbfit-physical posterior_samples.npz --output-dir physical --no-refit
+
+# Locate the original observations if the archive has moved:
+grbfit-physical saved/posterior_samples.npz --output-dir physical --data-dir original_fit
+```
+
+The fallback reloads observations with the archived configuration and the same
+data preparation, cuts, and upper-limit handling used by `grbfit`. Relative
+paths are resolved against the archive's directory, or `--data-dir` if given.
+Absolute paths remain absolute. The original data files must be unchanged;
+existing archives do not contain data snapshots or hashes. A missing configured
+file prevents the fallback, including optional files that the original loader
+may have skipped. Changed extinction-band definitions also prevent it.
+The command reports the reason and retains all conversion outputs.
+
+Physical mapping uses the command's adopted redshift, distance, and cosmology.
+Data selection continues to use the archived redshift and configuration so
+that a redshift override does not silently change which observations are fitted.
+
+The sampler varies `log10(E_k_iso)`, `log10(n)` or `log10(A_star)`,
+`log10(epsilon_e)`, and `log10(epsilon_B)`. If `t_j` was sampled, it replaces
+that coordinate with `log10(theta_j_rad)` and calculates the jet time for each
+model evaluation. If `t_j` was fixed, it stays fixed; any reported angle is
+derived conditional on that value. With no jet time, no geometry is inferred.
+All fitted nuisance coordinates, including `p`, reverse-shock parameters,
+and extinction corrections, remain in the joint sampler.
+
+The target is the original observable posterior conditioned on the same
+physical domain used for the conversion. Original observable bounds and
+nuisance priors are preserved, including the absolute coordinate-change
+Jacobian. In logarithmic coordinates the spectral Jacobian is the determinant
+of the four-by-four exponent matrix; the self-absorbed normalization correction
+is a row operation with unit determinant. A sampled jet contributes the factor
+`(8-2k)/(3-k)` from opening angle to jet time. Variable `p` is retained, so its
+effect on the determinant is evaluated at each proposal. Supported branches
+are checked separately and their probability contributions summed wherever
+more than one maps to the same physical point.
+
+The original joint draws initialize the walkers; they are not reused as a
+prior or additional likelihood. The refit evaluates the observations once per
+likelihood calculation. It inherits the archived fixed/adaptive sampling
+controls (including short settings from `grbfit --quick`) and retains every
+production draw without thinning. Invalid initial points are excluded and
+bounded perturbation attempts repair a rank-deficient starting ensemble.
+The physical sampler mixes stretch and differential-evolution proposals equally
+to help move between separated spectral branches.
+Failure to obtain a valid ensemble is reported without discarding conversion
+results. New sampling cannot supply missing observational constraints.
+
+The original three `physical_*` outputs remain the transformation results.
+Their JSON metadata includes a `refit` record with trigger, eligibility,
+outcome (`not_triggered`, `skipped`, `running`, `failed`, or `completed`), and
+any failure reason. A completed refit writes a separate set under
+`physical_refit/` inside the chosen output directory:
+
+- `physical_samples.npz`: newly sampled physical quantities and nuisance
+  parameters in linear units, ordered `param_keys`, `status`, branch-conditioned
+  `observable_samples` and `observable_param_keys`, `regime`, unthinned
+  `sampling_chain` (steps, walkers, coordinates), `log_probability`, and
+  scalar JSON `metadata_json`. There is no `source_sample_index`: these are new
+  draws, not transformations of particular source rows.
+- `physical_summary.json`: format `grbfit.physical_refit`, sampling coordinate
+  definitions, prior/domain convention, adopted inputs, data paths and counts,
+  geometry status, intervals, acceptance, autocorrelation estimates, effective
+  sample sizes, convergence, and any remaining contour warning. Nonfinite
+  diagnostic estimates are JSON `null`.
+- `physical_corner.png`: the physical quantities from the new joint chain.
+
+Reaching the sampling limit saves results with unestablished convergence and
+an explicit warning. A second contour warning is recorded without another
+refit. Inspect the current conversion's `refit` outcome before using an existing
+fallback directory: files from an earlier invocation are not deleted if a later
+fallback is skipped or fails. Fallback failure does not change the exit status
+of a successful conversion. `grbfit` itself does not launch this stage.
