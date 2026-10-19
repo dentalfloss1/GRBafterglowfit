@@ -341,8 +341,9 @@ def _maybe_refit(warned, args, samples, keys, metadata, derived, names, status, 
     from grbfit.physical_refit import refit_eligibility, run_physical_refit
 
     reason = refit_eligibility(keys)
-    result = {"triggered": bool(warned), "eligible": reason is None, "outcome": "not_triggered"}
-    if not warned:
+    result = {"triggered": bool(warned or args.refit), "contour_warning": bool(warned),
+              "requested": bool(args.refit), "eligible": reason is None, "outcome": "not_triggered"}
+    if not warned and not args.refit:
         return result
     if args.no_refit or reason:
         result.update(outcome="skipped", reason="Disabled by --no-refit" if args.no_refit else reason)
@@ -354,6 +355,7 @@ def _maybe_refit(warned, args, samples, keys, metadata, derived, names, status, 
             refit_report = run_physical_refit(
                 samples, keys, metadata, derived, status, report, args.posterior,
                 output / "physical_refit", data_dir=args.data_dir,
+                trigger="--refit" if args.refit else CONTOUR_WARNING,
             )
             result.update(outcome="completed", converged=refit_report["converged"],
                           contour_warning=refit_report["contour_warning"], warnings=refit_report["warnings"])
@@ -375,7 +377,9 @@ def main(argv=None):
     parser.add_argument("--h0", type=float, default=70.0)
     parser.add_argument("--omega-m", type=float, default=0.3)
     parser.add_argument("--allow-fixed-observables", action="store_true")
-    parser.add_argument("--no-refit", action="store_true", help="Disable the contour-warning physical MCMC fallback")
+    refit_options = parser.add_mutually_exclusive_group()
+    refit_options.add_argument("--refit", action="store_true", help="Fit physical parameters even without a contour warning")
+    refit_options.add_argument("--no-refit", action="store_true", help="Disable the contour-warning physical MCMC fallback")
     parser.add_argument("--data-dir", help="Base directory for archived relative data paths during a fallback refit")
     args = parser.parse_args(argv)
     try:
@@ -386,6 +390,11 @@ def main(argv=None):
         )
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
+    if args.refit:
+        from grbfit.physical_refit import refit_eligibility
+        reason = refit_eligibility(keys)
+        if reason:
+            parser.error("Cannot force physical refit: " + reason)
     output = Path(args.output_dir)
     output.mkdir(parents=True, exist_ok=True)
     report["input_file"] = str(Path(args.posterior).resolve())
@@ -400,6 +409,8 @@ def main(argv=None):
         print(f"Warning: {message}")
     print(f"Saved physical_samples.npz, physical_summary.json, and physical_corner.png in {output}")
     if not report["valid_draws"]:
+        raise SystemExit(1)
+    if args.refit and report["refit"]["outcome"] != "completed":
         raise SystemExit(1)
 
 

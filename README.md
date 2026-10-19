@@ -161,6 +161,10 @@ archive's directory, or can be located with `--data-dir`. New results go in
 intact. Use `--no-refit` for conversion only. Jet geometry is sampled only when
 `t_j` was sampled. Fewer than 500 valid draws use a plot without contours and
 do not trigger the fallback by count alone.
+Use `--refit` to run the physical fit even when the contour plot does not warn;
+it requires all four forward-shock observables to have been sampled. A failed
+forced fit exits with a nonzero status and records the reason in the conversion
+summary. `--refit` and `--no-refit` are mutually exclusive.
 
 The prescription assumes adiabatic synchrotron emission, all electrons
 accelerated (`xi_e=1`), and no inverse-Compton cooling correction (`Y=0`).

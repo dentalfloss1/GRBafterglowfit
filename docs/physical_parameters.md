@@ -199,9 +199,18 @@ width or constraint-quality threshold is imposed.
 # Conversion only, even if the corner plot warns:
 grbfit-physical posterior_samples.npz --output-dir physical --no-refit
 
+# Force physical fitting even when the corner plot does not warn:
+grbfit-physical posterior_samples.npz --output-dir physical --refit
+
 # Locate the original observations if the archive has moved:
 grbfit-physical saved/posterior_samples.npz --output-dir physical --data-dir original_fit
 ```
+
+`--refit` and `--no-refit` are mutually exclusive. A forced refit still needs
+all four forward-shock observables to have been sampled, original observations
+available, and at least one valid transformed joint draw for initialization.
+An ineligible forced refit gives a CLI error. If a forced refit fails later,
+the conversion artifacts retain the reason and the command exits with status 1.
 
 The fallback reloads observations with the archived configuration and the same
 data preparation, cuts, and upper-limit handling used by `grbfit`. Relative

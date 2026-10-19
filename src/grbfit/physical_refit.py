@@ -221,7 +221,8 @@ def make_physical_sampler(nwalkers, target):
 
 
 def run_physical_refit(samples, keys, metadata, derived, status, conversion_report,
-                       posterior_path, output_dir, *, data_dir=None, rng=None):
+                       posterior_path, output_dir, *, data_dir=None, rng=None,
+                       trigger="Too few points to create valid contours"):
     """Run one fallback and save independent artifacts; return its JSON report."""
     reason = refit_eligibility(keys)
     if reason:
@@ -236,7 +237,7 @@ def run_physical_refit(samples, keys, metadata, derived, status, conversion_repo
     sampler = make_physical_sampler(nwalkers, target)
     # Seed emcee separately without changing the caller's global random state.
     sampler.random_state = np.random.RandomState(int(rng.integers(2**32))).get_state()
-    print("Contour warning: running one physical-coordinate refit using the original data.")
+    print(f"Physical refit triggered by {trigger}; using the original data.")
     sample_ensemble(sampler, pos, cfg["fit"], retain_all=True)
     chain = sampler.get_chain(flat=True)  # Preserve all production draws.
     diagnostics = dict(sampler.grbfit_diagnostics, thin=1, nwalkers=nwalkers,
@@ -286,7 +287,7 @@ def run_physical_refit(samples, keys, metadata, derived, status, conversion_repo
         data_files=cfg["data"], detection_count=len(y), upper_limit_count=0 if upper is None else len(upper[1]),
         distance_source=conversion_report["distance_source"], cosmology=conversion_report["cosmology"],
         outcome="completed", converged=diagnostics["converged"],
-        trigger="Too few points to create valid contours",
+        trigger=trigger,
     )
     report["warnings"] = [] if diagnostics["converged"] else ["Physical refit convergence was not established."]
     if target.has_jet and not target.fit_jet:
