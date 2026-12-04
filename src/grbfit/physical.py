@@ -183,6 +183,10 @@ def derive_physical_posterior(samples, keys, metadata, *, z=None, distance_cm=No
     derived = np.full((len(samples), len(names)), np.nan)
     status = np.full(len(samples), "unsupported_ordering", dtype="U32")
     regimes = np.full(len(samples), "unsupported", dtype="U32")
+    # Kept for the inverse-Compton diagnostic after the loop.
+    draw_num = np.full(len(samples), np.nan)
+    draw_nuc = np.full(len(samples), np.nan)
+    draw_p = np.full(len(samples), np.nan)
     for i, row in enumerate(samples):
         params = {**fixed, **dict(zip(keys, row))}
         f, a, m, c = [params[name] for name in OBSERVABLES]
@@ -208,6 +212,7 @@ def derive_physical_posterior(samples, keys, metadata, *, z=None, distance_cm=No
         else:
             continue
         regimes[i] = regime
+        draw_num[i], draw_nuc[i], draw_p[i] = m, c, p
         log_obs = np.log([f, a, m, c]) + np.log([1, 1e9, 1e9, 1e9])
         if regime == "self_absorbed_slow":
             # Match the fitted optically thin asymptote to Table 2.8.
@@ -229,6 +234,41 @@ def derive_physical_posterior(samples, keys, metadata, *, z=None, distance_cm=No
                 continue
             derived[i, 4:] = [theta, np.degrees(theta), solution[0]*2*np.sin(theta/2)**2]
     valid = status == "valid"
+
+    # --- Inverse-Compton self-consistency diagnostic -------------------------
+    # The inversion above assumes Y = 0. Report the Y each draw implies through
+    # its own eps_e/eps_B so the assumption can be checked rather than trusted.
+    #
+    #   eta = (nu_c/nu_m)^(-(p-2)/2) in slow cooling, 1 in fast cooling; nu_c
+    #         and nu_m are the fitted (already Y-corrected) breaks, so eta is
+    #         measured, not derived.
+    #   Y   = [-1 + sqrt(1 + 4*eta*eps_e/eps_B)]/2            (Sari & Esin 2001)
+    #
+    # Making the inversion self-consistent would not add a free parameter: four
+    # observables still fix four unknowns. It replaces nu_c by
+    # nu_c,syn = nu_c,obs*(1+Y)^2, and since dlog(eps_e/eps_B)/dlog(nu_c) = 3/2
+    # the condition reduces to Y = q*(1+Y)^2 with q = eta*(eps_e/eps_B)|_(Y=0).
+    # That has a real root only when q <= 1/4, so q is reported too: q > 1/4
+    # means NO self-consistent solution exists for these observables, which is
+    # a statement about the data and model, not a number to correct.
+    compton_y = np.full(len(samples), np.nan)
+    compton_q = np.full(len(samples), np.nan)
+    for i in range(len(samples)):
+        if status[i] not in ("valid", "unphysical_energy_fractions"):
+            continue
+        eps_e, eps_b = derived[i, 2], derived[i, 3]
+        if not (np.isfinite(eps_e) and np.isfinite(eps_b)) or eps_b <= 0 or eps_e <= 0:
+            continue
+        if regimes[i] == "fast":
+            eta = 1.0
+        else:
+            nu_m, nu_c, p_i = draw_num[i], draw_nuc[i], draw_p[i]
+            if not np.all(np.isfinite([nu_m, nu_c, p_i])) or min(nu_m, nu_c) <= 0:
+                continue
+            eta = min(1.0, (nu_c / nu_m) ** (-(p_i - 2.0) / 2.0))
+        compton_q[i] = eta * eps_e / eps_b
+        compton_y[i] = 0.5 * (-1.0 + np.sqrt(1.0 + 4.0 * compton_q[i]))
+
     units = dict(zip(names, ["erg", "cm^-3" if k == 0 else "dimensionless", "dimensionless",
                              "dimensionless", "rad", "deg", "erg"]))
     summary = {}
@@ -237,6 +277,30 @@ def derive_physical_posterior(samples, keys, metadata, *, z=None, distance_cm=No
         for j, name in enumerate(names):
             low, median, high = quantiles[:, j]
             summary[name] = dict(median=float(median), q16=float(low), q84=float(high), unit=units[name])
+    finite_y = compton_y[valid & np.isfinite(compton_y)]
+    finite_q = compton_q[valid & np.isfinite(compton_q)]
+    inverse_compton = {
+        "assumed_in_inversion": 0.0,
+        "definition": "Y = [-1 + sqrt(1 + 4*eta*epsilon_e/epsilon_B)]/2, "
+                      "eta = (nu_c/nu_m)^(-(p-2)/2) for slow cooling, 1 for fast cooling",
+        "reference": "Sari & Esin (2001)",
+        "self_consistency_condition": "a self-consistent Y exists only if q <= 1/4, "
+                                      "where q = eta*epsilon_e/epsilon_B at Y = 0",
+        "draws_evaluated": int(finite_y.size),
+    }
+    if finite_y.size:
+        inverse_compton.update({
+            "Y": {"median": float(np.median(finite_y)),
+                  "q16": float(np.percentile(finite_y, 16)),
+                  "q84": float(np.percentile(finite_y, 84))},
+            "q": {"median": float(np.median(finite_q)),
+                  "q16": float(np.percentile(finite_q, 16)),
+                  "q84": float(np.percentile(finite_q, 84))},
+            "fraction_Y_above_1": float(np.mean(finite_y > 1.0)),
+            "fraction_without_self_consistent_solution": float(np.mean(finite_q > 0.25)),
+            "nu_c_suppression_factor_at_median_Y": float((1.0 + np.median(finite_y)) ** 2),
+        })
+
     warnings = []
     if fixed_observables:
         warnings.append("Results are conditional on fixed observables: " + ", ".join(fixed_observables))
@@ -244,6 +308,20 @@ def derive_physical_posterior(samples, keys, metadata, *, z=None, distance_cm=No
         warnings.append("Input sampler convergence was not established.")
     if not np.all(valid):
         warnings.append("Intervals are conditional on valid rows; inspect status_counts and excluded fraction.")
+    if finite_y.size and np.median(finite_y) > 1.0:
+        warnings.append(
+            f"The inversion assumes Y = 0 but these observables imply a median "
+            f"Compton Y of {np.median(finite_y):.3g}; inverse-Compton cooling would "
+            f"lower nu_c by a factor {(1 + np.median(finite_y)) ** 2:.3g}. "
+            "epsilon_B, the density and the energy are correspondingly biased."
+        )
+    if finite_q.size and np.mean(finite_q > 0.25) > 0.5:
+        warnings.append(
+            "No self-consistent inverse-Compton solution exists for most draws "
+            f"(median q = {np.median(finite_q):.3g} > 1/4), so these four observables "
+            "cannot be reproduced by any (E, density, epsilon_e, epsilon_B) once "
+            "synchrotron self-Compton cooling is included."
+        )
     report = {
         "format": "grbfit.physical_posterior", "format_version": 1,
         "prescription": PRESCRIPTION,
@@ -262,6 +340,7 @@ def derive_physical_posterior(samples, keys, metadata, *, z=None, distance_cm=No
         "excluded_fraction": float(1 - valid.mean()),
         "status_counts": {str(s): int(np.sum(status == s)) for s in np.unique(status)},
         "regime_counts": {str(r): int(np.sum(regimes == r)) for r in np.unique(regimes)},
+        "inverse_compton": inverse_compton,
         "summary": summary, "warnings": warnings,
     }
     return derived, names, status, report

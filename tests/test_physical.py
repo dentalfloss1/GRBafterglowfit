@@ -154,7 +154,8 @@ class PhysicalTests(unittest.TestCase):
             report = json.loads((Path(directory)/"physical_summary.json").read_text())
             self.assertEqual(report["assumptions"]["Y"], 0)
             self.assertEqual(report["valid_draws"], 2)
-            self.assertIn("convergence", report["warnings"][0])
+            self.assertTrue(any("convergence" in w for w in report["warnings"]),
+                            report["warnings"])
             with np.load(Path(directory)/"physical_samples.npz", allow_pickle=False) as archive:
                 self.assertEqual(archive["samples"].shape, (2, 7))
                 self.assertEqual(archive["source_sample_index"].tolist(), [0, 1])
