@@ -26,6 +26,7 @@ if SRC_DIR.exists():
 from grbfit.models import (  # noqa: E402
     forward_shock_absorption_tau,
     forward_shock_break_frequencies,
+    UnsupportedBreakOrderingError,
     forward_shock_flux,
     reverse_shock,
 )
@@ -182,17 +183,29 @@ def _shock_flux(
     jet_break: float | None = None,
 ) -> np.ndarray:
     if shock == "fs":
-        return forward_shock_flux(
-            (times, freqs),
-            F0,
-            case.breaks["nua"],
-            case.breaks["num"],
-            case.breaks["nuc"],
-            k,
-            T0,
-            jet_break=jet_break,
-            p=p,
-        )
+        # Far enough from t0 the evolving breaks can leave the implemented
+        # orderings -- going back in a wind, nu_c falls and nu_a rises until
+        # nu_c < nu_a < nu_m, which is self-absorbed fast cooling and has no
+        # implemented spectrum. The model raises there instead of
+        # extrapolating, so evaluate point by point and leave those epochs
+        # blank rather than drawing a curve the model does not define.
+        out = np.full(np.shape(times), np.nan, dtype=float)
+        for index, (tval, nuval) in enumerate(zip(np.ravel(times), np.ravel(freqs))):
+            try:
+                out.flat[index] = forward_shock_flux(
+                    (np.array([tval]), np.array([nuval])),
+                    F0,
+                    case.breaks["nua"],
+                    case.breaks["num"],
+                    case.breaks["nuc"],
+                    k,
+                    T0,
+                    jet_break=jet_break,
+                    p=p,
+                )[0]
+            except UnsupportedBreakOrderingError:
+                continue
+        return out
     if shock == "rs":
         if jet_break is not None:
             raise ValueError("Reverse-shock jet breaks are not supported by the model.")

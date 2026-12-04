@@ -5,6 +5,12 @@ class UnsupportedBreakOrderingError(ValueError):
     """A trial spectrum lies outside the implemented break orderings."""
 
 
+#: Default smoothness of every spectral break.  Larger values give smoother
+#: breaks.  This is a model choice, not a fitted quantity: it is degenerate
+#: with the break frequencies, so it is set in the config as
+#: ``model.break_smoothing`` and recorded with the fit, rather than sampled.
+DEFAULT_BREAK_SMOOTHING = 0.2
+
 RS_SLOW_COOLING = "nu_a < nu_m < nu_c"
 RS_FAST_COOLING = "nu_a < nu_c < nu_m"
 RS_SELF_ABSORBED_SLOW = "nu_m < nu_a < nu_c"
@@ -16,7 +22,7 @@ FS_FAST_COOLING = "nu_a < nu_c < nu_m"
 FS_SELF_ABSORBED_SLOW = "nu_m < nu_a < nu_c"
 
 
-def dsbpl(x,A,xb1,alpha1,alpha2,xb2,alpha3,s=0.2):
+def dsbpl(x,A,xb1,alpha1,alpha2,xb2,alpha3,s=DEFAULT_BREAK_SMOOTHING):
     """
     Multiplicative smoothly broken power law
     """
@@ -34,7 +40,7 @@ def dsbpl(x,A,xb1,alpha1,alpha2,xb2,alpha3,s=0.2):
     smooth2 = (1 + (x / xb2) ** (1.0 / s2)) ** ((alpha2 - alpha3) * s2)
 
     return A * term1 * smooth1 * smooth2
-def tsbpl(x, A, xb1, xb2, xb3, alpha1, alpha2, alpha3, alpha4, s=0.2):
+def tsbpl(x, A, xb1, xb2, xb3, alpha1, alpha2, alpha3, alpha4, s=DEFAULT_BREAK_SMOOTHING):
     x = np.asarray(x)
 
     alpha1 = -alpha1
@@ -93,21 +99,21 @@ def _forward_shock_temporal_indices(k, p, regime, jet_phase=False):
     return _forward_shock_relativistic_indices(k, p, regime)
 
 
-def _forward_shock_spectrum(regime, nu, fnu_max, nua, num, nuc, p):
+def _forward_shock_spectrum(regime, nu, fnu_max, nua, num, nuc, p, s=DEFAULT_BREAK_SMOOTHING):
     if regime == FS_SLOW_COOLING:
         # nu_a < nu_m < nu_c
         f_at_nua = fnu_max * (nua / num) ** (1 / 3)
-        return tsbpl(nu, f_at_nua, nua, num, nuc, 2, 1 / 3, -(p - 1) / 2, -p / 2)
+        return tsbpl(nu, f_at_nua, nua, num, nuc, 2, 1 / 3, -(p - 1) / 2, -p / 2, s=s)
 
     if regime == FS_FAST_COOLING:
         # nu_a < nu_c < nu_m
         f_at_nua = fnu_max * (nua / nuc) ** (1 / 3)
-        return tsbpl(nu, f_at_nua, nua, nuc, num, 2, 1 / 3, -1 / 2, -p / 2)
+        return tsbpl(nu, f_at_nua, nua, nuc, num, 2, 1 / 3, -1 / 2, -p / 2, s=s)
 
     if regime == FS_SELF_ABSORBED_SLOW:
         # nu_m < nu_a < nu_c
         f_at_num = fnu_max * (num / nua) ** 3
-        return tsbpl(nu, f_at_num, num, nua, nuc, 2, 5 / 2, -(p - 1) / 2, -p / 2)
+        return tsbpl(nu, f_at_num, num, nua, nuc, 2, 5 / 2, -(p - 1) / 2, -p / 2, s=s)
 
     raise ValueError(f"Unsupported forward-shock spectral regime: {regime}")
 
@@ -141,9 +147,37 @@ def _forward_shock_state_evolve_from_tref(
     )
 
 
-def _forward_shock_raw_flux(state, nuval, p):
+def _check_supported_ordering(nua, num, nuc, where):
+    """Reject break orderings the implemented spectra do not cover.
+
+    All three supported orderings (nu_a < nu_m < nu_c, nu_a < nu_c < nu_m,
+    nu_m < nu_a < nu_c) have nu_a < nu_c, and all three unsupported ones
+    (nu_c < nu_a < nu_m, nu_m < nu_c < nu_a, nu_c < nu_m < nu_a) have
+    nu_c < nu_a, so this single comparison is exactly equivalent to checking
+    membership of the supported set.
+
+    The ordering is validated at t0 when the initial regime is chosen, but
+    evolution away from t0 can still leave the supported set: going back far
+    enough in a wind, for example, nu_c falls and nu_a rises until
+    nu_c < nu_a < nu_m, which is self-absorbed fast cooling and is not
+    implemented. Without this check that state was evaluated silently with
+    out-of-order breaks. Implemented transitions only ever swap nu_a with
+    nu_m or nu_m with nu_c, never nu_a with nu_c, so no legitimate
+    transition sits on this boundary.
+    """
+    if not nua < nuc:
+        raise UnsupportedBreakOrderingError(
+            f"Break ordering left the implemented set during {where}: "
+            f"nu_a={nua:g} is not below nu_c={nuc:g} (nu_m={num:g}). "
+            "Supported adiabatic relativistic orderings are "
+            f"{FS_SLOW_COOLING}, {FS_FAST_COOLING}, and {FS_SELF_ABSORBED_SLOW}."
+        )
+
+
+def _forward_shock_raw_flux(state, nuval, p, s=DEFAULT_BREAK_SMOOTHING):
     regime, fnu_max, nua, num, nuc = state
-    return _forward_shock_spectrum(regime, nuval, fnu_max, nua, num, nuc, p)
+    _check_supported_ordering(nua, num, nuc, "forward-shock evolution")
+    return _forward_shock_spectrum(regime, nuval, fnu_max, nua, num, nuc, p, s=s)
 
 
 def _future_crossing_time(t_ref, nu_left, nu_right, b_left, b_right):
@@ -313,8 +347,8 @@ def _forward_shock_branch_state(tval, f0, nua0, num0, nuc0, k, t0, p, jet_break=
     )
 
 
-def _forward_shock_flux_from_state(tval, nuval, t_ref, ref_state, k, p, jet_break, jet_phase, previous_flux_at_ref=None):
-    raw_ref = _forward_shock_raw_flux(ref_state, nuval, p)
+def _forward_shock_flux_from_state(tval, nuval, t_ref, ref_state, k, p, jet_break, jet_phase, previous_flux_at_ref=None, s=DEFAULT_BREAK_SMOOTHING):
+    raw_ref = _forward_shock_raw_flux(ref_state, nuval, p, s=s)
     if previous_flux_at_ref is None:
         previous_flux_at_ref = raw_ref
 
@@ -323,12 +357,12 @@ def _forward_shock_flux_from_state(tval, nuval, t_ref, ref_state, k, p, jet_brea
         current = _forward_shock_state_evolve_from_tref(
             tval, t_ref, ref_state[1], ref_state[2], ref_state[3], ref_state[4], ref_state[0], k, p, jet_phase=jet_phase
         )
-        return previous_flux_at_ref * _forward_shock_raw_flux(current, nuval, p) / raw_ref
+        return previous_flux_at_ref * _forward_shock_raw_flux(current, nuval, p, s=s) / raw_ref
 
     event_state = _forward_shock_state_evolve_from_tref(
         event_time, t_ref, ref_state[1], ref_state[2], ref_state[3], ref_state[4], ref_state[0], k, p, jet_phase=jet_phase
     )
-    flux_at_event = previous_flux_at_ref * _forward_shock_raw_flux(event_state, nuval, p) / raw_ref
+    flux_at_event = previous_flux_at_ref * _forward_shock_raw_flux(event_state, nuval, p, s=s) / raw_ref
 
     if event_kind == "jet":
         next_state = event_state
@@ -338,11 +372,18 @@ def _forward_shock_flux_from_state(tval, nuval, t_ref, ref_state, k, p, jet_brea
         next_jet_phase = jet_phase
 
     return _forward_shock_flux_from_state(
-        tval, nuval, event_time, next_state, k, p, jet_break, next_jet_phase, previous_flux_at_ref=flux_at_event
+        tval, nuval, event_time, next_state, k, p, jet_break, next_jet_phase, previous_flux_at_ref=flux_at_event, s=s
     )
 
 
-def forward_shock_flux(ivar, f0, nu0_1, nu0_2, nu0_3, k, t0, jet_break=None, p=2.2):
+def forward_shock_flux(ivar, f0, nu0_1, nu0_2, nu0_3, k, t0, *, jet_break=None, p=2.2,
+                       s=DEFAULT_BREAK_SMOOTHING):
+    """Forward-shock flux in Jy.
+
+    ``jet_break``, ``p`` and ``s`` are keyword-only. This function takes
+    ``jet_break`` before ``p`` while the ``forward_model`` wrapper takes ``p``
+    before ``t_j``; passing either positionally used to swap them silently.
+    """
     t, nu = ivar
     t_ref, initial_state, initial_jet_phase = _forward_shock_reference_state(
         min(np.min(t), t0), f0, nu0_1, nu0_2, nu0_3, k, t0, p, jet_break=jet_break
@@ -351,7 +392,7 @@ def forward_shock_flux(ivar, f0, nu0_1, nu0_2, nu0_3, k, t0, jet_break=None, p=2
 
     for tval, nuval in zip(t, nu):
         result = _forward_shock_flux_from_state(
-            tval, nuval, t_ref, initial_state, k, p, jet_break, initial_jet_phase
+            tval, nuval, t_ref, initial_state, k, p, jet_break, initial_jet_phase, s=s
         )
         results.append(result)
 
@@ -445,21 +486,21 @@ def _crossing_time(t_ref, nu_left, nu_right, b_left, b_right):
     return t_ref * (nu_right / nu_left) ** (1 / (b_left - b_right))
 
 
-def _reverse_shock_spectrum(regime, nu, fnu_max, nua, num, nuc, p):
+def _reverse_shock_spectrum(regime, nu, fnu_max, nua, num, nuc, p, s=DEFAULT_BREAK_SMOOTHING):
     if regime == RS_SLOW_COOLING:
         # nu_a < nu_m < nu_c
         f_at_nua = fnu_max * (nua / num) ** (1 / 3)
-        return tsbpl(nu, f_at_nua, nua, num, nuc, 2, 1 / 3, -(p - 1) / 2, -p / 2)
+        return tsbpl(nu, f_at_nua, nua, num, nuc, 2, 1 / 3, -(p - 1) / 2, -p / 2, s=s)
 
     if regime == RS_FAST_COOLING:
         # nu_a < nu_c < nu_m
         f_at_nua = fnu_max * (nua / nuc) ** (1 / 3)
-        return tsbpl(nu, f_at_nua, nua, nuc, num, 2, 1 / 3, -1 / 2, -p / 2)
+        return tsbpl(nu, f_at_nua, nua, nuc, num, 2, 1 / 3, -1 / 2, -p / 2, s=s)
 
     if regime == RS_SELF_ABSORBED_SLOW:
         # nu_m < nu_a < nu_c
         f_at_num = fnu_max * (num / nua) ** 3
-        return tsbpl(nu, f_at_num, num, nua, nuc, 2, 5 / 2, -(p - 1) / 2, -p / 2)
+        return tsbpl(nu, f_at_num, num, nua, nuc, 2, 5 / 2, -(p - 1) / 2, -p / 2, s=s)
 
     raise ValueError(f"Unsupported reverse-shock spectral regime: {regime}")
 
@@ -619,6 +660,7 @@ def reverse_shock(
     givenuvals=False,
     reverse_shell=RS_THICK_SHELL,
     g=None,
+    s=DEFAULT_BREAK_SMOOTHING,
 ):
     t, nu = ivar
     res = []
@@ -636,7 +678,7 @@ def reverse_shock(
             reverse_shell=reverse_shell,
             g=g,
         )
-        result = _reverse_shock_spectrum(regime, nuval, fnu_max, nua, num, nuc, p)
+        result = _reverse_shock_spectrum(regime, nuval, fnu_max, nua, num, nuc, p, s=s)
 
         if transition is not None:
             previous_regime, t_cross = transition
@@ -653,10 +695,10 @@ def reverse_shock(
                 g=g,
             )
             old_at_cross = _reverse_shock_spectrum(
-                previous_regime, nuval, fmax_old, nua_old, num_old, nuc_old, p
+                previous_regime, nuval, fmax_old, nua_old, num_old, nuc_old, p, s=s
             )
             new_at_cross = _reverse_shock_spectrum(
-                regime, nuval, fmax_old, nua_old, num_old, nuc_old, p
+                regime, nuval, fmax_old, nua_old, num_old, nuc_old, p, s=s
             )
             result = old_at_cross * result / new_at_cross
 
@@ -721,8 +763,9 @@ def forward_shock_absorption_tau(
     return np.where(below_lower_fs_break, tau_low, tau_high)
 
 
-def forward_model(ivar, f0, nua_0, num_0, nuc_0, k, t0, p, t_j=None):
-    return forward_shock_flux(ivar, f0, nua_0, num_0, nuc_0, k, t0, jet_break=t_j, p=p)
+def forward_model(ivar, f0, nua_0, num_0, nuc_0, k, t0, p, t_j=None,
+                  s=DEFAULT_BREAK_SMOOTHING):
+    return forward_shock_flux(ivar, f0, nua_0, num_0, nuc_0, k, t0, jet_break=t_j, p=p, s=s)
 
 
 def forward_reverse_model(
@@ -731,9 +774,9 @@ def forward_reverse_model(
     nua0_rev, num0_rev, nuc0_rev,
     nua_0, num_0, nuc_0,
     k, t0, t0_rev, p, t_j=None, apply_fs_absorption=False,
-    reverse_shell=RS_THICK_SHELL, g=None
+    reverse_shell=RS_THICK_SHELL, g=None, s=DEFAULT_BREAK_SMOOTHING
 ):
-    fwd = forward_shock_flux(ivar, f0, nua_0, num_0, nuc_0, k, t0, jet_break=t_j, p=p)
+    fwd = forward_shock_flux(ivar, f0, nua_0, num_0, nuc_0, k, t0, jet_break=t_j, p=p, s=s)
     rev = reverse_shock(
         ivar,
         f0_rev,
@@ -745,6 +788,7 @@ def forward_reverse_model(
         p,
         reverse_shell=reverse_shell,
         g=g,
+        s=s,
     )
     if not apply_fs_absorption:
         return fwd + rev

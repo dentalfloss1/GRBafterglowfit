@@ -85,7 +85,19 @@ def load_swift_data(filepath, xrt_photon_index, absorption_ratio):
                         reading_pc = True
                 continue
 
-            if line.startswith("!") or line_upper.startswith("NO"):
+            if line.startswith("!"):
+                # Inside the PC block a "!" line is either the header of the
+                # next section, which ends this one, or a data row the user
+                # commented out (excising an X-ray flare, say). Telling them
+                # apart matters: treating a commented row as a section header
+                # silently discarded that row AND every row after it.
+                remainder = line[1:].strip().split()
+                try:
+                    float(remainder[0])
+                except (IndexError, ValueError):
+                    break
+                continue
+            if line_upper.startswith("NO"):
                 break
 
             if line_upper.startswith("READ"):
@@ -212,9 +224,28 @@ def prepare_fit_data(df, cfg):
     
     fit_xrt = cfg["fit"].get("fit_xrt",False)
 
+    # The start-time cut is independent of the redshift and of the frequency
+    # cuts below, so apply it unconditionally. It used to sit inside both
+    # redshift-dependent branches, which silently disabled it whenever
+    # burst.z was absent and let the early steep-decay/flare data into the fit.
+    fitstart = cfg["burst"].get("fitstart")
+    if fitstart is not None:
+        fitstart = float(fitstart)
+        if not np.isfinite(fitstart):
+            raise ValueError("burst.fitstart must be a finite time in days.")
+        fitdata = fitdata[fitdata["obsdate"] > fitstart]
+
+    if z is None and cfg["fit"].get("max_rest_freq") is not None:
+        warnings.warn(
+            "burst.z is not set, so fit.max_rest_freq and the X-ray selection "
+            "cannot be applied; every band that survives fit.min_freq is being "
+            "fitted. Set burst.z to enable the rest-frame frequency cut.",
+            UserWarning,
+            stacklevel=2,
+        )
+
     # Preserve legacy selection when the optional corrections are disabled.
     if enable_extinction:
-        fitdata = fitdata[fitdata["obsdate"] > cfg["burst"]["fitstart"]]
         cutoff = float(cfg["fit"]["max_rest_freq"])
         is_xray = fitdata["freq"] >= X_RAY_MIN_FREQ_GHZ
         above_cutoff = fitdata["freq_rest"] >= cutoff
@@ -242,7 +273,7 @@ def prepare_fit_data(df, cfg):
         below_cutoff = fitdata["freq_rest"] < cfg["fit"]["max_rest_freq"]
         if fit_xrt:
             below_cutoff |= fitdata["freq"] >= X_RAY_MIN_FREQ_GHZ
-        fitdata = fitdata[below_cutoff & (fitdata["obsdate"] > cfg["burst"]["fitstart"])]
+        fitdata = fitdata[below_cutoff]
     print("Total points:", len(df))
     print("After cuts:", len(fitdata))
 

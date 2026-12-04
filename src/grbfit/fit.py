@@ -3,6 +3,7 @@ import emcee
 from scipy.special import log_ndtr
 from grbfit.extinction import PARAMETER_PREFIX, correction_factors
 from grbfit.models import (
+    DEFAULT_BREAK_SMOOTHING,
     UnsupportedBreakOrderingError,
     forward_model,
     forward_reverse_model,
@@ -181,6 +182,7 @@ def evaluate_model_components(cfg, theta, ivar):
     apply_fs_absorption = cfg["model"].get("apply_fs_absorption", False)
     reverse_shell = cfg["model"].get("reverse_shell", "thick")
     g = params.get("g", reverse_shock_default_g(k))
+    smoothing = cfg["model"].get("break_smoothing", DEFAULT_BREAK_SMOOTHING)
 
     forward = forward_shock_flux(
         ivar,
@@ -192,6 +194,7 @@ def evaluate_model_components(cfg, theta, ivar):
         t0,
         jet_break=t_j,
         p=p,
+        s=smoothing,
     )
 
     if cfg["model"]["type"] == "forward_only":
@@ -209,6 +212,7 @@ def evaluate_model_components(cfg, theta, ivar):
             p,
             reverse_shell=reverse_shell,
             g=g,
+            s=smoothing,
         )
         reverse_observed = reverse_intrinsic
         if apply_fs_absorption:
@@ -239,6 +243,8 @@ def make_model(cfg):
     apply_fs_absorption = cfg["model"].get("apply_fs_absorption", False)
     reverse_shell = cfg["model"].get("reverse_shell", "thick")
 
+    smoothing = cfg["model"].get("break_smoothing", DEFAULT_BREAK_SMOOTHING)
+
     if cfg["model"]["type"] == "forward_only":
         def model(theta, ivar):
             params = parameter_dict_from_theta(cfg, theta)
@@ -252,6 +258,7 @@ def make_model(cfg):
                                  cfg["burst"]["t0"],
                                  params.get("p", cfg["model"].get("p", 2.2)),
                                  t_j=params.get("t_j", None),
+                                 s=smoothing,
                              )
 
     else:
@@ -276,6 +283,7 @@ def make_model(cfg):
                 apply_fs_absorption=apply_fs_absorption,
                 reverse_shell=reverse_shell,
                 g=params.get("g", reverse_shock_default_g(k)),
+                s=smoothing,
             )
     def observed_model(theta, ivar):
         params = parameter_dict_from_theta(cfg, theta)

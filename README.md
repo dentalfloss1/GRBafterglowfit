@@ -55,6 +55,32 @@ degrees of freedom, AIC, and BIC remain **detection-only diagnostics**, includin
 the existing columns in `fit_summary.csv`; they do not describe the combined
 censored likelihood or provide full-likelihood model selection scores.
 
+### Break smoothness
+
+All spectral breaks share one smoothness, `model.break_smoothing`, which
+defaults to 0.2 and reproduces every fit made before the option existed:
+
+```yaml
+model:
+  break_smoothing: 0.2
+```
+
+It is a model choice, not a fitted parameter, and it is recorded in
+`fitreport.txt`, `model_fit.json` and `posterior_samples.npz` with the rest of
+the config. It is degenerate with the fitted break frequencies, so changing it
+changes `nu_a`, `nu_m`, `nu_c` and every physical parameter derived from them.
+Vary it only as an explicit systematic check, and state the value used.
+
+### Start-time cut
+
+`burst.fitstart` drops data at or before that observer-frame time, and now
+applies whether or not `burst.z` is set. Previously it was applied only on the
+redshift-dependent code paths, so a config without a redshift silently fitted
+the early steep-decay and flare data the cut was meant to remove. Fits that
+specify `burst.z` are unaffected. When `burst.z` is absent, `fit.max_rest_freq`
+and the X-ray selection still cannot be applied, and loading the data now warns
+that every band surviving `fit.min_freq` is being fitted.
+
 ## Command line
 
 Run `grbfit` from a directory containing `config.yaml`. If that file is absent,

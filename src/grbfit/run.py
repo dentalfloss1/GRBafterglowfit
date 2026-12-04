@@ -20,7 +20,11 @@ import csv
 import warnings
 from grbfit.extinction import validate_extinction_config
 from grbfit.artifacts import write_model_fit_json, write_posterior_samples
-from grbfit.models import reverse_shock_default_g, reverse_shock_g_bounds
+from grbfit.models import (
+    DEFAULT_BREAK_SMOOTHING,
+    reverse_shock_default_g,
+    reverse_shock_g_bounds,
+)
 
 def create_template_config(path="config.yaml"):
     print("📝 No config.yaml found — creating template...")
@@ -59,6 +63,13 @@ model:
   # Defaults to false when omitted.
   apply_fs_absorption: false
   k: 2
+  # Smoothness of every spectral break in the model spectrum. Larger values
+  # give broader, rounder breaks. This is a model choice, not a fitted
+  # quantity: it is degenerate with the break frequencies, so it is set here
+  # and recorded in the saved fit. Changing it changes the fitted nu_a, nu_m
+  # and nu_c, and therefore the derived physical parameters -- vary it only as
+  # a deliberate systematic check, and report the value you used.
+  break_smoothing: 0.2
 
 fit:
   initial_guess:
@@ -951,6 +962,18 @@ def normalize_config(cfg):
     cfg["model"]["p"] = p
     cfg["fit"]["initial_guess"]["p"] = p
     cfg["fit"]["bounds"].setdefault("p", [p, p])
+
+    # Smoothness of every spectral break. A model choice, not a fitted quantity:
+    # it is degenerate with the break frequencies, so it is set here rather than
+    # sampled. Recorded in the saved config so fits remain reproducible.
+    smoothing = cfg["model"].get("break_smoothing", DEFAULT_BREAK_SMOOTHING)
+    try:
+        smoothing = float(smoothing)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("❌ model.break_smoothing must be a positive number") from exc
+    if not np.isfinite(smoothing) or smoothing <= 0:
+        raise ValueError("❌ model.break_smoothing must be a positive, finite number")
+    cfg["model"]["break_smoothing"] = smoothing
 
     reverse_shell = str(cfg["model"].get("reverse_shell", "thick")).lower()
     if reverse_shell not in ("thick", "thin"):

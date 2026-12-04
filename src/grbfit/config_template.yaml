@@ -29,6 +29,13 @@ model:
   # Defaults to false when omitted.
   apply_fs_absorption: false
   k: 2
+  # Smoothness of every spectral break in the model spectrum. Larger values
+  # give broader, rounder breaks. This is a model choice, not a fitted
+  # quantity: it is degenerate with the break frequencies, so it is set here
+  # and recorded in the saved fit. Changing it changes the fitted nu_a, nu_m
+  # and nu_c, and therefore the derived physical parameters -- vary it only as
+  # a deliberate systematic check, and report the value you used.
+  break_smoothing: 0.2
 
 fit:
   initial_guess:

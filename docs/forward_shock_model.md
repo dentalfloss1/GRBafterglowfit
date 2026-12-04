@@ -58,6 +58,32 @@ nu_a, self-absorbed slow cooling, nu_m < nu_a < nu_c:
 
 Each regime is evaluated with a triple smoothly broken power law.
 
+### Break smoothness
+
+Every break uses the same smoothness `s`, set by `model.break_smoothing`
+and defaulting to 0.2. In `tsbpl` each break contributes a factor
+
+```text
+(1 + (nu / nu_b)^(1/s))^((alpha_before - alpha_after) * s)
+```
+
+so larger `s` gives a broader, rounder corner. The asymptotic slopes and the
+asymptotic normalisations are independent of `s`: each segment's asymptote
+still passes through the value implied by `Fnu,max` and the break
+frequencies, which is the convention the physical-parameter inversion
+assumes. What `s` changes is the flux near the breaks. With the default
+`s = 0.2` and well-separated breaks, the flux at `nu_m` in the
+`nu_a < nu_m < nu_c` regime is 0.879 times `Fnu,max`.
+
+`s` is not a fitted parameter. It is degenerate with the break frequencies:
+refitting real bursts across `s = 0.05` to `0.5` moves the recovered `nu_a`
+by anywhere from ~10% (when `nu_a` is well constrained) to more than an order
+of magnitude (when it is not), and chi-square decreases monotonically with
+`s`, so the data generally prefer smoother breaks than the default. Because
+`nu_a` carries the largest leverage in the observable-to-physical inversion,
+treat `s` as a systematic: fix it, record it, and rerun at other values as a
+deliberate check rather than leaving it implicit.
+
 ### `nu_a < nu_m < nu_c`
 
 Break order:
