@@ -1,0 +1,120 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+
+\begin{document}
+
+\section*{Forward-Shock Model}
+
+The forward-shock flux density used by \texttt{grbfit} is a
+time-evolving, smoothly broken synchrotron spectrum.  The fitted
+parameters are the flux normalization $F_0$ and the break frequencies
+$\nu_{a,0}$, $\nu_{m,0}$, and $\nu_{c,0}$ at reference observer time
+$t_0$, with fixed medium index $k$ and electron index $p$.
+
+First define the triple smoothly broken power law
+\begin{equation}
+\mathcal{B}\!\left(
+    \nu; A,\nu_1,\nu_2,\nu_3,\beta_1,\beta_2,\beta_3,\beta_4
+\right)
+=
+A\left(\frac{\nu}{\nu_1}\right)^{\beta_1}
+\prod_{i=1}^{3}
+\left[
+    1+\left(\frac{\nu}{\nu_i}\right)^{1/s}
+\right]^{s(\beta_{i+1}-\beta_i)},
+\qquad s=0.2 .
+\end{equation}
+
+The temporal indices used before the self-absorption and characteristic
+frequencies cross are
+\begin{align}
+a &= -\frac{k}{2(4-k)}, &
+b_a &= -\frac{3k}{5(4-k)}, &
+b_m &= -\frac{3}{2}, &
+b_c &= -\frac{4-3k}{2(4-k)} .
+\end{align}
+The crossing time is
+\begin{equation}
+t_\times =
+t_0\left(\frac{\nu_{m,0}}{\nu_{a,0}}\right)^{1/(b_a-b_m)} .
+\end{equation}
+
+For $t \le t_\times$,
+\begin{align}
+\nu_a(t) &= \nu_{a,0}\left(\frac{t}{t_0}\right)^{b_a}, &
+\nu_m(t) &= \nu_{m,0}\left(\frac{t}{t_0}\right)^{b_m}, &
+\nu_c(t) &= \nu_{c,0}\left(\frac{t}{t_0}\right)^{b_c}, \\
+F_a(t) &=
+F_0\left(\frac{t}{t_0}\right)^a
+\left(\frac{\nu_a(t)}{\nu_m(t)}\right)^{1/3},
+\end{align}
+and the forward-shock flux is
+\begin{equation}
+F_{\nu,\mathrm{FS}}^{(1)}(t,\nu)
+=
+\mathcal{B}\!\left[
+    \nu;
+    F_a(t),\nu_a(t),\nu_m(t),\nu_c(t),
+    2,\frac{1}{3},-\frac{p-1}{2},-\frac{p}{2}
+\right].
+\end{equation}
+
+For $t > t_\times$, the model switches to the optically thick ordering
+$\nu_m < \nu_a$.  Define
+\begin{align}
+\nu_\times &= \nu_{a,0}\left(\frac{t_\times}{t_0}\right)^{b_a}, &
+\nu_{c,\times} &= \nu_{c,0}\left(\frac{t_\times}{t_0}\right)^{b_c}, \\
+b_{a,2} &=
+-\frac{12p+8-3pk+2k}{2(4-k)(p+4)}, \\
+\nu_{m,2}(t) &= \nu_\times\left(\frac{t}{t_0}\right)^{-3/2}, &
+\nu_{a,2}(t) &= \nu_\times\left(\frac{t}{t_0}\right)^{b_{a,2}}, &
+\nu_{c,2}(t) &= \nu_{c,\times}\left(\frac{t}{t_0}\right)^{b_c}, \\
+F_{m,2}(t) &= F_0\left(\frac{t}{t_0}\right)^a, &
+F_{m< a}(t) &= F_{m,2}(t)
+\left(\frac{\nu_{m,2}(t)}{\nu_{a,2}(t)}\right)^3 .
+\end{align}
+The late-time branch is normalized to match the early-time branch at
+$t_\times$:
+\begin{equation}
+F_{\nu,\mathrm{FS}}^{(2)}(t,\nu)
+=
+F_{\nu,\mathrm{FS}}^{(1)}(t_\times,\nu)
+\frac{
+\mathcal{B}\!\left[
+    \nu;
+    F_{m<a}(t),\nu_{m,2}(t),\nu_{a,2}(t),\nu_{c,2}(t),
+    2,\frac{5}{2},-\frac{p-1}{2},-\frac{p}{2}
+\right]
+}{
+\mathcal{B}\!\left[
+    \nu;
+    F_{m<a}(t_\times),\nu_{m,2}(t_\times),
+    \nu_{a,2}(t_\times),\nu_{c,2}(t_\times),
+    2,\frac{5}{2},-\frac{p-1}{2},-\frac{p}{2}
+\right]
+}.
+\end{equation}
+
+Thus, without the optional jet-break branch,
+\begin{equation}
+F_{\nu,\mathrm{FS}}(t,\nu)
+=
+\begin{cases}
+F_{\nu,\mathrm{FS}}^{(1)}(t,\nu), & t \le t_\times, \\
+F_{\nu,\mathrm{FS}}^{(2)}(t,\nu), & t > t_\times .
+\end{cases}
+\end{equation}
+
+If the reverse-shock component is enabled, the total fitted model is
+\begin{equation}
+F_{\nu,\mathrm{tot}}(t,\nu)
+=
+F_{\nu,\mathrm{FS}}(t,\nu)
++ F_{\nu,\mathrm{RS}}(t,\nu)\exp[-\tau_{\mathrm{FS}}(t,\nu)] ,
+\end{equation}
+where $\tau_{\mathrm{FS}}$ is the forward-shock absorption optical depth
+applied to reverse-shock photons.
+
+\end{document}

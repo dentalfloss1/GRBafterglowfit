@@ -1,1 +1,17 @@
 *.png
+
+# Python build and runtime artifacts
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+
+# Local tooling scratch
+.codex
+.agents
+
+# Large reference material, obtainable separately
+52659_proefschriftajvdhorst.pdf
+table5.pdf
