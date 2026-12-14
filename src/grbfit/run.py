@@ -22,6 +22,7 @@ from grbfit.extinction import validate_extinction_config
 from grbfit.artifacts import write_model_fit_json, write_posterior_samples
 from grbfit.models import (
     DEFAULT_BREAK_SMOOTHING,
+    UnsupportedBreakOrderingError,
     reverse_shock_default_g,
     reverse_shock_g_bounds,
 )
@@ -143,10 +144,37 @@ def summarize_chain(samples, keys, cfg=None):
         print(f"{label} = {mcmc[1]:.4e} +{q[1]:.4e} -{q[0]:.4e}")
 
 
+def evaluate_or_nan(model, theta, ivar):
+    """Evaluate the model, returning NaN where the break ordering is unsupported.
+
+    Evolution away from t0 can leave the implemented orderings, and the model
+    raises there rather than extrapolating silently. That is correct for
+    fitting, where log_probability rejects the proposal, but a plot or a
+    goodness-of-fit summary must skip those points instead of aborting a
+    finished run -- the posterior is written before any of this, so a raise
+    here leaves a valid posterior beside a stale fitreport.txt.
+
+    The vectorised call is tried first; only if it raises does this fall back
+    to evaluating point by point, so the common case costs nothing.
+    """
+    times, freqs = (np.asarray(a, dtype=float) for a in ivar)
+    try:
+        return np.asarray(model(theta, (times, freqs)), dtype=float)
+    except UnsupportedBreakOrderingError:
+        pass
+    out = np.full(np.shape(times), np.nan, dtype=float)
+    for index, (tval, nuval) in enumerate(zip(np.ravel(times), np.ravel(freqs))):
+        try:
+            out.flat[index] = model(theta, (np.array([tval]), np.array([nuval])))[0]
+        except UnsupportedBreakOrderingError:
+            continue
+    return out
+
+
 def calculate_goodness_of_fit(cfg, samples, xdata, ydata, yerr, upper_limits=None):
     theta = np.median(samples, axis=0)
     model = make_model(cfg)
-    model_vals = model(theta, xdata)
+    model_vals = evaluate_or_nan(model, theta, xdata)
     eps = 1e-30
 
     valid = (
@@ -529,7 +557,7 @@ def plot_posterior_models(cfg, samples, xdata, ydata, yerr, upper_df, excluded_d
             # 🍝 posterior curves
             for j in inds:
                 theta = samples[j]
-                y_model = model(theta, (t_line, nu_line)) * 1e6
+                y_model = evaluate_or_nan(model, theta, (t_line, nu_line)) * 1e6
                 model_ok = positive_mask(y_model)
         
                 ax.plot(
@@ -633,7 +661,7 @@ def plot_posterior_models(cfg, samples, xdata, ydata, yerr, upper_df, excluded_d
                 plot_upper_limit_rows(ax, excl_bat_upper, "red")
 
             # 📈 median model
-            y_med = model(median_theta, (t_line, nu_line)) * 1e6
+            y_med = evaluate_or_nan(model, median_theta, (t_line, nu_line)) * 1e6
             med_ok = positive_mask(y_med)
             ax.plot(
                 t_line[med_ok],
@@ -836,7 +864,7 @@ def _plot_residuals(cfg, samples, xdata, ydata, yerr, instrument,
     model = make_model(cfg)
     t, nu = xdata
     median_theta = np.median(samples, axis=0)
-    model_vals = model(median_theta, xdata)
+    model_vals = evaluate_or_nan(model, median_theta, xdata)
 
     valid = (
         positive_mask(t)

@@ -171,3 +171,46 @@ class SupportedOrderingGuardTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             forward_shock_flux((np.array([1.0]), np.array([10.0])),
                                1e-3, 1e2, 1e4, 1e6, 0, 1.0, None, 2.2)
+
+
+class EvaluateOrNanTests(unittest.TestCase):
+    """Plotting and goodness-of-fit must survive unsupported orderings.
+
+    The posterior is written before the plots and the fit report, so a raise
+    during plotting leaves a valid posterior_samples.npz beside a stale
+    fitreport.txt and fit_summary.csv -- a silent, hard-to-spot inconsistency.
+    Three runs in the GRB sample failed exactly this way.
+    """
+
+    def _ivar(self):
+        # t = 1e-4 d reaches nu_c < nu_a < nu_m in a wind; 1 d is fine.
+        return (np.array([1e-4, 1.0]), np.array([10.0, 10.0]))
+
+    def test_helper_returns_nan_instead_of_raising(self):
+        from grbfit.models import forward_model
+        from grbfit.run import evaluate_or_nan
+        model = lambda theta, ivar: forward_model(
+            ivar, 1e-3, 1e5, 1e9, 1e6, 2, 1.0, 2.2)
+        out = evaluate_or_nan(model, np.array([]), self._ivar())
+        self.assertTrue(np.isnan(out[0]), out)
+        self.assertTrue(np.isfinite(out[1]) and out[1] > 0, out)
+
+    def test_helper_is_transparent_when_everything_is_supported(self):
+        from grbfit.models import forward_model
+        from grbfit.run import evaluate_or_nan
+        ivar = (np.array([0.5, 1.0, 5.0]), np.full(3, 10.0))
+        model = lambda theta, iv: forward_model(iv, 1e-3, 1e2, 1e4, 1e6, 0, 1.0, 2.2)
+        np.testing.assert_allclose(
+            evaluate_or_nan(model, np.array([]), ivar), model(None, ivar))
+
+    def test_no_raw_model_calls_remain_outside_the_helper(self):
+        import inspect, re
+        from grbfit import run as run_module
+        source = inspect.getsource(run_module)
+        helper = inspect.getsource(run_module.evaluate_or_nan)
+        outside = source.replace(helper, "")
+        offenders = [line.strip() for line in outside.splitlines()
+                     if re.search(r"(?<![\w.])model\(", line)
+                     and "make_model" not in line and "def " not in line
+                     and "evaluate_or_nan(" not in line]
+        self.assertEqual(offenders, [], f"unguarded model calls: {offenders}")
