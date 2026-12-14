@@ -107,21 +107,13 @@ of the leading 2). The full `p` dependence is retained.
 
 ### Mapping the fitted normalization
 
-For either low-absorption ordering, the fitted `f0` is the prescription's
+For all three supported orderings (`nu_a < nu_m < nu_c`, `nu_a < nu_c < nu_m`,
+and `nu_m < nu_a < nu_c`), the fitted `f0` is directly the prescription's
 asymptotic `Fnu,max`, rather than the smoothed spectrum evaluated at a break.
+In `nu_m < nu_a < nu_c`, the fitter sets `A = f0 * (nu_m / nu_a)^((p + 4) / 2)`
+at its lowest break, matching Table 2.8 so that the optically thin asymptote
+above `nu_a` is `f0 * (nu / nu_m)^(-(p - 1) / 2)` with no extra conversion factor.
 No additional smoothing correction is applied.
-
-For `nu_m < nu_a < nu_c`, the current fitter uses
-`A=f0*(nu_m/nu_a)^3` at its lowest break. Table 2.8 instead uses
-`A=Fnu,max*(nu_m/nu_a)^((p+4)/2)`. Thus the postprocessor uses
-
-```text
-Fnu,max = f0 * (nu_m/nu_a)^((2-p)/2).
-```
-
-This matches the optically thin asymptote of the actual fitted spectrum.
-It does not change any existing fit or model evaluation. The correction is
-essential when `p` differs from 2.
 
 ### Jet angle
 

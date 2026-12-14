@@ -134,7 +134,7 @@ def _forward_late_indices(k):
     b_m = -3 / 2
     b_a = -(12 * P + 8 - 3 * P * k + 2 * k) / (2 * (4 - k) * (P + 4))
     b_c = -(4 - 3 * k) / (2 * (4 - k))
-    norm_exp = a_fmax + 3 * (b_m - b_a)
+    norm_exp = a_fmax + ((P + 4) / 2) * (b_m - b_a)
     slopes = [2, 5 / 2, -(P - 1) / 2, -P / 2]
     return norm_exp, [b_m, b_a, b_c], slopes
 
@@ -154,7 +154,7 @@ def _forward_jet_late_indices():
     b_m = -2
     b_a = -(2 * (P + 1)) / (P + 4)
     b_c = 0
-    norm_exp = a_fmax + 3 * (b_m - b_a)
+    norm_exp = a_fmax + ((P + 4) / 2) * (b_m - b_a)
     slopes = [2, 5 / 2, -(P - 1) / 2, -P / 2]
     return norm_exp, [b_m, b_a, b_c], slopes
 
@@ -222,7 +222,7 @@ def _reverse_indices(k, regime):
         norm_exp = fmax + (b_a - b_c) / 3
         return norm_exp, [b_a, b_c, b_m], [2, 1 / 3, -1 / 2, -P / 2]
     if regime == "self_absorbed":
-        norm_exp = fmax + 3 * (b_m - b_a)
+        norm_exp = fmax + ((P + 4) / 2) * (b_m - b_a)
         return norm_exp, [b_m, b_a, b_c], [2, 5 / 2, -(P - 1) / 2, -P / 2]
     raise ValueError(f"Unsupported regime: {regime}")
 
@@ -245,7 +245,7 @@ def _thin_reverse_indices(g, regime):
         norm_exp = fmax + (b_a - b_c) / 3
         return norm_exp, [b_a, b_c, b_m], [2, 1 / 3, -1 / 2, -P / 2]
     if regime == "self_absorbed":
-        norm_exp = fmax + 3 * (b_m - b_a)
+        norm_exp = fmax + ((P + 4) / 2) * (b_m - b_a)
         return norm_exp, [b_m, b_a, b_c], [2, 5 / 2, -(P - 1) / 2, -P / 2]
     raise ValueError(f"Unsupported regime: {regime}")
 

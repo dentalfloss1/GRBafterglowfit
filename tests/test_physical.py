@@ -25,8 +25,6 @@ def synthetic(k=0, regime="slow", p=2.2, jet=False):
     for energy, density, ee, eb in physical:
         row = predict_observables(energy, density, ee, eb, p=p, k=k, time_days=t0,
                                   z=1, distance_cm=1e28, regime=regime)
-        if regime == "self_absorbed_slow":
-            row[0] /= (row[2]/row[1])**((2-p)/2)
         samples.append([*row, p] + ([t0*2] if jet else []))
     keys = ["f0", "nua_0", "num_0", "nuc_0", "p"] + (["t_j"] if jet else [])
     cfg = {"burst": {"z": 1, "t0": t0}, "model": {"k": k, "type": "forward_only"},
@@ -74,8 +72,10 @@ class PhysicalTests(unittest.TestCase):
     def test_self_absorbed_normalization_matches_fitted_thin_asymptote(self):
         p, f0, nua, num, nuc, nu = 2.7, .01, 100., 1., 1e12, 1e6
         flux = _forward_shock_spectrum(FS_SELF_ABSORBED_SLOW, nu, f0, nua, num, nuc, p)
-        fmax = f0*(num/nua)**((2-p)/2)
-        self.assertAlmostEqual(flux/(fmax*(nu/num)**(-(p-1)/2)), 1., places=8)
+        self.assertAlmostEqual(flux/(f0*(nu/num)**(-(p-1)/2)), 1., places=8)
+        # Optically thin flux above nu_a must be independent of nu_a.
+        flux2 = _forward_shock_spectrum(FS_SELF_ABSORBED_SLOW, nu, f0, 500., num, nuc, p)
+        self.assertAlmostEqual(flux / flux2, 1., places=8)
 
     def test_variable_p_and_fixed_p_jet_reverse_nuisance(self):
         samples, keys, metadata, expected = synthetic(p=2.5, jet=True)

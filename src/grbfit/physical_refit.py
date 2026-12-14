@@ -124,9 +124,6 @@ class PhysicalTarget:
         if not {"slow": a < m < c, "fast": a < c < m,
                 "self_absorbed_slow": m < a < c}[regime]:
             return None
-        if regime == "self_absorbed_slow":
-            log_obs[0] -= (2-p)/2 * (m-a)
-            # Adding multiples of the other rows leaves the determinant unchanged.
         log_jacobian = np.linalg.slogdet(powers)[1]
         if self.has_jet:
             if self.fit_jet:

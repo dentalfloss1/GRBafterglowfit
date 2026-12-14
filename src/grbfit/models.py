@@ -112,7 +112,7 @@ def _forward_shock_spectrum(regime, nu, fnu_max, nua, num, nuc, p, s=DEFAULT_BRE
 
     if regime == FS_SELF_ABSORBED_SLOW:
         # nu_m < nu_a < nu_c
-        f_at_num = fnu_max * (num / nua) ** 3
+        f_at_num = fnu_max * (num / nua) ** ((p + 4) / 2)
         return tsbpl(nu, f_at_num, num, nua, nuc, 2, 5 / 2, -(p - 1) / 2, -p / 2, s=s)
 
     raise ValueError(f"Unsupported forward-shock spectral regime: {regime}")
@@ -499,7 +499,7 @@ def _reverse_shock_spectrum(regime, nu, fnu_max, nua, num, nuc, p, s=DEFAULT_BRE
 
     if regime == RS_SELF_ABSORBED_SLOW:
         # nu_m < nu_a < nu_c
-        f_at_num = fnu_max * (num / nua) ** 3
+        f_at_num = fnu_max * (num / nua) ** ((p + 4) / 2)
         return tsbpl(nu, f_at_num, num, nua, nuc, 2, 5 / 2, -(p - 1) / 2, -p / 2, s=s)
 
     raise ValueError(f"Unsupported reverse-shock spectral regime: {regime}")

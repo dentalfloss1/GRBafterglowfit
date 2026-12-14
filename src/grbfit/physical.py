@@ -214,9 +214,6 @@ def derive_physical_posterior(samples, keys, metadata, *, z=None, distance_cm=No
         regimes[i] = regime
         draw_num[i], draw_nuc[i], draw_p[i] = m, c, p
         log_obs = np.log([f, a, m, c]) + np.log([1, 1e9, 1e9, 1e9])
-        if regime == "self_absorbed_slow":
-            # Match the fitted optically thin asymptote to Table 2.8.
-            log_obs[0] += (2-p)/2 * (np.log(m) - np.log(a))
         intercept, powers = _relations(p, k, t0, z, distance_cm, regime)
         with np.errstate(over="ignore", under="ignore", invalid="ignore"):
             solution = np.exp(np.linalg.solve(powers, log_obs - intercept))

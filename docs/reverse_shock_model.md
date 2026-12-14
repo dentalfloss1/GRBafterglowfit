@@ -163,7 +163,7 @@ The normalization passed to the smoothly broken power law is the flux at
 in the forward-shock branch:
 
 ```text
-F(nu_m) = Fnu,max * (nu_m / nu_a)^3
+F(nu_m) = Fnu,max * (nu_m / nu_a)^((p + 4) / 2)
 ```
 
 ## Regime Transitions
