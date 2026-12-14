@@ -160,10 +160,49 @@ jet angle uses degrees. If fewer valid draws remain than plotted parameters,
 the image displays a count message rather than stale contours from an earlier run.
 
 `physical_summary.json` contains the assumptions, prescription, units,
-original metadata, counts by regime and status, excluded fraction, warnings,
+original metadata, counts by regime and status, excluded fraction,
+an `inverse_compton` self-consistency diagnostic block, warnings,
 and the 16th, 50th, and 84th percentiles of **valid rows only**. Repeated runs
 replace these outputs in the selected directory. Input convergence diagnostics
 are preserved; a warning accompanies runs without established convergence.
+
+### Inverse-Compton self-consistency diagnostic
+
+The observable-to-physical inversion assumes synchrotron cooling only (`Y=0`)
+and does not apply an inverse-Compton correction. To make that assumption
+explicit and testable, `physical_summary.json` includes an `inverse_compton`
+block computed from the derived `epsilon_e / epsilon_B` of each draw using
+Sari & Esin (2001):
+
+```text
+eta = min(1, (nu_c / nu_m)^(-(p - 2)/2))   (slow cooling),   eta = 1   (fast cooling)
+q   = eta * (epsilon_e / epsilon_B)        (evaluated at Y = 0)
+Y   = [-1 + sqrt(1 + 4 * q)] / 2
+```
+
+Here `nu_c` and `nu_m` are the fitted (observed, already `Y`-corrected) break
+frequencies, so `eta` is measured directly rather than derived. Making the
+inversion self-consistent with `nu_c,syn = nu_c,obs * (1 + Y)^2` reduces to
+`Y = q * (1 + Y)^2`, which admits a real root only when `q <= 1/4`.
+
+Over valid draws with finite `Y`, the `inverse_compton` block records:
+
+- `assumed_in_inversion` (`0.0`), `definition`, `reference`,
+  `self_consistency_condition`, and `draws_evaluated`.
+- `Y` and `q`: `median`, `q16`, and `q84`.
+- `fraction_Y_above_1`: fraction of valid draws implying `Y > 1`.
+- `fraction_without_self_consistent_solution`: fraction of valid draws with
+  `q > 1/4`.
+- `nu_c_suppression_factor_at_median_Y`: `(1 + Y_median)^2`.
+
+Two warnings are added to `warnings` when triggered:
+
+- When median `Y > 1`, reporting the implied median `Y`, the `(1 + Y)^2`
+  factor by which inverse-Compton cooling would lower `nu_c`, and that
+  `epsilon_B`, density, and energy are correspondingly biased.
+- When more than half of valid draws have `q > 1/4`, noting that no
+  `(E, density, epsilon_e, epsilon_B)` reproduces the four observables once
+  synchrotron self-Compton cooling is included.
 
 Rows outside the equation domain are retained as NaNs with explicit statuses:
 `unsupported_p`, `unsupported_ordering`, `reference_not_prejet`,
@@ -269,9 +308,9 @@ any failure reason. A completed refit writes a separate set under
   draws, not transformations of particular source rows.
 - `physical_summary.json`: format `grbfit.physical_refit`, sampling coordinate
   definitions, prior/domain convention, adopted inputs, data paths and counts,
-  geometry status, intervals, acceptance, autocorrelation estimates, effective
-  sample sizes, convergence, and any remaining contour warning. Nonfinite
-  diagnostic estimates are JSON `null`.
+  geometry status, `inverse_compton` diagnostic block, intervals, acceptance,
+  autocorrelation estimates, effective sample sizes, convergence, and any
+  remaining contour warning. Nonfinite diagnostic estimates are JSON `null`.
 - `physical_corner.png`: the physical quantities from the new joint chain.
 
 Reaching the sampling limit saves results with unestablished convergence and

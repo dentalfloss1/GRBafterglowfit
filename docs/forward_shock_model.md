@@ -28,8 +28,10 @@ Supported orderings:
 - `nu_a < nu_c < nu_m`
 - `nu_m < nu_a < nu_c`
 
-Unsupported orderings raise `ValueError` instead of silently
-extrapolating.
+Unsupported orderings—whether at `t0` or reached by evolving away from
+`t0` (any state with `nu_c < nu_a`)—raise
+`UnsupportedBreakOrderingError` (a `ValueError` subclass) instead of
+silently extrapolating.
 
 ## Temporal Evolution
 

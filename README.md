@@ -113,8 +113,11 @@ days; `t_j` still defaults to `null`. Set its initial guess to a value inside
 those bounds, for example `0.3`, to fit a jet break.
 
 During MCMC, unsupported break orderings, including ones reached during
-reverse-shock evolution, receive zero probability rather than aborting the
-run. Direct model calls still report unsupported orderings as errors.
+forward- or reverse-shock evolution away from `t0`, receive zero probability
+rather than aborting the run. Posterior plotting, residual plots, and
+goodness-of-fit summaries skip any epochs that evolve into an unsupported
+ordering (treating them as `NaN`) so finished runs still write all reports
+and figures. Direct model calls still raise `UnsupportedBreakOrderingError`.
 Existing burst configs and saved fits keep their explicit reference times
 and priors. Moving an existing fit to another reference time requires
 consistent observable values and a new fit; editing the archived time alone
@@ -194,6 +197,12 @@ summary. `--refit` and `--no-refit` are mutually exclusive.
 
 The prescription assumes adiabatic synchrotron emission, all electrons
 accelerated (`xi_e=1`), and no inverse-Compton cooling correction (`Y=0`).
+`physical_summary.json` records an `inverse_compton` diagnostic block
+reporting the Compton `Y` and `q = eta * epsilon_e / epsilon_B` implied by
+each valid draw under Sari & Esin (2001), along with the implied `nu_c`
+suppression factor `(1 + Y)^2` and warnings when median `Y > 1` or when most
+draws have `q > 1/4` (admitting no self-consistent SSC solution); no
+correction is applied.
 It supports `k=0` or `k=2`, all three fitted spectral orderings, and `p>2`.
 The archived reference time `burst.t0` must precede `t_j` for jet fits; this is
 elapsed time since the trigger, not a calendar trigger date.

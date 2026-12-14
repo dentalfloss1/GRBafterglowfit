@@ -99,8 +99,8 @@ nu_a: -[3p * (5g + 8) + 8 * (4g + 5)]
 ## Spectral Regimes
 
 The code is organized around the spectral ordering. Each regime uses a
-triple smoothly broken power law with the break order and spectral
-indices shown below.
+triple smoothly broken power law sharing `model.break_smoothing`
+(default `0.2`) with the break order and spectral indices shown below.
 
 ### `nu_a < nu_m < nu_c`
 
